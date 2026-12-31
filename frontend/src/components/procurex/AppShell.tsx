@@ -152,8 +152,10 @@ export function AppShell({
   const navigate = useNavigate();
   const pathname = useRouterState({ select: (s) => s.location.pathname });
   const access: string[] = sessionUser?.access ?? [];
-  // This shell is still mounted for a moment while moving to /auth, which is not a blocked page
-  const blocked = !loading && !!sessionUser && pathname !== "/auth" && !access.includes(areaFor(pathname));
+  // The path of the page this shell wraps. The router's path changes before the old page unmounts,
+  // which would briefly show a blocked page, or bounce a user leaving for /auth.
+  const [ownPath] = useState(pathname);
+  const blocked = !loading && !!sessionUser && !access.includes(areaFor(ownPath));
 
   // Another tab may have signed out or switched user (in ProcureX or Desk)
   useEffect(() => {
