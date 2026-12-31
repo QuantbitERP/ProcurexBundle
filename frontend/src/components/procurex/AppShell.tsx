@@ -47,7 +47,8 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { toast } from "sonner";
-import { clearSession, getSession, findSupplier, syncSession, saveSupplier, getRole } from "@/lib/auth-store";
+import { clearSession, getSession, findSupplier, syncSession, saveSupplier, getRole, sessionChanged } from "@/lib/auth-store";
+import { areaFor, homeFor } from "@/lib/access";
 import { SupplierStagingScreen } from "./SupplierStagingScreen";
 
 const ProcurementIcon = (props: React.SVGProps<SVGSVGElement>) => (
@@ -149,6 +150,28 @@ export function AppShell({
   const [sessionUser, setSessionUser] = useState<any>(null);
   const [loading, setLoading] = useState(true);
   const navigate = useNavigate();
+  const pathname = useRouterState({ select: (s) => s.location.pathname });
+  const access: string[] = sessionUser?.access ?? [];
+  // This shell is still mounted for a moment while moving to /auth, which is not a blocked page
+  const blocked = !loading && !!sessionUser && pathname !== "/auth" && !access.includes(areaFor(pathname));
+
+  // Another tab may have signed out or switched user (in ProcureX or Desk)
+  useEffect(() => {
+    const check = () => {
+      if (document.visibilityState === "visible" && sessionChanged()) window.location.reload();
+    };
+    window.addEventListener("focus", check);
+    document.addEventListener("visibilitychange", check);
+    return () => {
+      window.removeEventListener("focus", check);
+      document.removeEventListener("visibilitychange", check);
+    };
+  }, []);
+
+  // Send users who open a page they may not see back to their own start page
+  useEffect(() => {
+    if (blocked && access.length > 0) navigate({ to: homeFor(access), replace: true });
+  }, [blocked]);
 
   const toggleCollapse = () => {
     setCollapsed((prev) => {
@@ -195,9 +218,30 @@ export function AppShell({
     );
   }
 
+  if (!sessionUser || blocked) {
+    if (!sessionUser || access.length > 0) return <div className="min-h-screen bg-background" />;
+    return (
+      <div className="min-h-screen bg-background flex flex-col items-center justify-center gap-4 px-6 text-center">
+        <h1 className="text-xl font-semibold">No access to ProcureX</h1>
+        <p className="max-w-sm text-sm text-muted-foreground">
+          {sessionUser.email} has no ProcureX role. Ask your administrator for one, or sign in as someone else.
+        </p>
+        <Button
+          onClick={async () => {
+            await clearSession();
+            navigate({ to: "/auth" });
+          }}
+        >
+          Sign out
+        </Button>
+      </div>
+    );
+  }
+
   return (
     <div className="min-h-screen bg-background text-foreground">
       <Sidebar
+        access={access}
         mobileOpen={mobileOpen}
         onClose={() => setMobileOpen(false)}
         collapsed={collapsed}
@@ -212,11 +256,13 @@ export function AppShell({
 }
 
 function Sidebar({
+  access,
   mobileOpen,
   onClose,
   collapsed,
   onToggleCollapse,
 }: {
+  access: string[];
   mobileOpen: boolean;
   onClose: () => void;
   collapsed: boolean;
@@ -225,13 +271,10 @@ function Sidebar({
   const pathname = useRouterState({ select: (s) => s.location.pathname });
   const role = getRole();
   
-  const showAll = role !== "Supplier";
-  const filteredSections = showAll 
-    ? SECTIONS 
-    : SECTIONS.filter(s => s.id === "procurement").map(s => ({
-        ...s,
-        items: s.items.filter(item => item.to === "/supplier-portal")
-      }));
+  const filteredSections = SECTIONS.map((section) => ({
+    ...section,
+    items: section.items.filter((item) => access.includes(areaFor(item.to))),
+  })).filter((section) => section.items.length > 0);
 
   const [expandedSections, setExpandedSections] = useState<Record<string, boolean>>({
     project: false,
@@ -282,7 +325,7 @@ function Sidebar({
         }`}
       >
         <div className="flex h-14 items-center justify-between border-b border-border px-4">
-          <Link to={role === "Supplier" ? "/supplier-portal" : "/"} className="flex items-center gap-2 overflow-hidden">
+          <Link to={homeFor(access)} className="flex items-center gap-2 overflow-hidden">
             <div className="grid h-7 w-7 place-items-center rounded-md bg-foreground text-background shrink-0">
               <svg viewBox="0 0 24 24" className="h-4 w-4" fill="none" stroke="currentColor" strokeWidth="2.5">
                 <path d="M4 7l8-4 8 4-8 4-8-4z" />

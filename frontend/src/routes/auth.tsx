@@ -1,6 +1,6 @@
 import { createFileRoute, useNavigate, Link } from "@tanstack/react-router";
 import { useEffect, useState } from "react";
-import { Sparkles, ShieldCheck, TrendingUp, PackageSearch, ArrowRight } from "lucide-react";
+import { Sparkles, ShieldCheck, TrendingUp, PackageSearch, ArrowRight, Eye, EyeOff } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -17,12 +17,12 @@ import {
   findSupplier,
   saveSupplier,
   setSession,
-  getSession,
-  getRole,
+  syncSession,
   setRole,
   markSessionVerified,
   type Supplier,
 } from "@/lib/auth-store";
+import { homeFor } from "@/lib/access";
 
 export const Route = createFileRoute("/auth")({
   head: () => ({
@@ -38,20 +38,21 @@ function AuthPage() {
   const navigate = useNavigate();
   const [mode, setMode] = useState<"login" | "register">("login");
 
-  const handleRedirect = (role?: string) => {
-    const activeRole = role || getRole();
-    if (activeRole === "Supplier") {
-      navigate({ to: "/supplier-portal" });
-    } else {
-      navigate({ to: "/" });
-    }
+  const [checking, setChecking] = useState(true);
+
+  const handleRedirect = (access?: string[]) => {
+    navigate({ to: homeFor(access), replace: true });
   };
 
+  // Already signed in (here or in Desk)? Go straight in.
   useEffect(() => {
-    if (getSession()) {
-      handleRedirect();
-    }
+    syncSession().then((user) => {
+      if (user) handleRedirect(user.access);
+      else setChecking(false);
+    });
   }, [navigate]);
+
+  if (checking) return <div className="min-h-screen bg-background" />;
 
   return (
     <div className="min-h-screen w-full bg-background lg:grid lg:grid-cols-2">
@@ -59,9 +60,9 @@ function AuthPage() {
       <div className="flex min-h-screen items-center justify-center px-6 py-12 lg:min-h-0">
         <div className="w-full max-w-md">
           {mode === "login" ? (
-            <LoginForm onSwitch={() => setMode("register")} onSuccess={(role) => handleRedirect(role)} />
+            <LoginForm onSwitch={() => setMode("register")} onSuccess={handleRedirect} />
           ) : (
-            <RegisterForm onSwitch={() => setMode("login")} onSuccess={() => handleRedirect("Supplier")} />
+            <RegisterForm onSwitch={() => setMode("login")} onSuccess={() => handleRedirect(["supplier-portal"])} />
           )}
         </div>
       </div>
@@ -127,7 +128,27 @@ function Feature({ icon: Icon, title, copy }: { icon: typeof Sparkles; title: st
   );
 }
 
-function LoginForm({ onSwitch, onSuccess }: { onSwitch: () => void; onSuccess: (role?: string) => void }) {
+function PasswordInput(props: Omit<React.ComponentProps<typeof Input>, "type">) {
+  const [show, setShow] = useState(false);
+  const Icon = show ? EyeOff : Eye;
+
+  return (
+    <div className="relative">
+      <Input {...props} type={show ? "text" : "password"} className="pr-10" />
+      <button
+        type="button"
+        onClick={() => setShow((v) => !v)}
+        aria-label={show ? "Hide password" : "Show password"}
+        aria-pressed={show}
+        className="absolute inset-y-0 right-0 flex items-center px-3 text-muted-foreground hover:text-foreground"
+      >
+        <Icon className="size-4" />
+      </button>
+    </div>
+  );
+}
+
+function LoginForm({ onSwitch, onSuccess }: { onSwitch: () => void; onSuccess: (access?: string[]) => void }) {
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [loading, setLoading] = useState(false);
@@ -170,7 +191,7 @@ function LoginForm({ onSwitch, onSuccess }: { onSwitch: () => void; onSuccess: (
         // get_current_supplier (which would fail before cookies propagate).
         markSessionVerified();
         toast.success(`Welcome back, ${userDetail.supplierName || userDetail.email}`);
-        onSuccess(detectedRole);
+        onSuccess(userDetail.access);
       } else {
         toast.error("Unexpected response from server.");
         setLoading(false);
@@ -202,7 +223,7 @@ function LoginForm({ onSwitch, onSuccess }: { onSwitch: () => void; onSuccess: (
         </div>
         <div className="space-y-2">
           <Label htmlFor="password">Password</Label>
-          <Input id="password" type="password" required placeholder="••••••••" value={password} onChange={(e) => setPassword(e.target.value)} />
+          <PasswordInput id="password" required placeholder="••••••••" value={password} onChange={(e) => setPassword(e.target.value)} />
         </div>
         <Button type="submit" disabled={loading} className="w-full">
           {loading ? "Signing in..." : "Sign in"}
@@ -257,7 +278,6 @@ function RegisterForm({ onSwitch, onSuccess }: { onSwitch: () => void; onSuccess
         const supplierStaging = data.message;
         saveSupplier(supplierStaging);
         setSession(supplierStaging.email);
-        markSessionVerified();
         toast.success("Stage 1 complete: Account registered!");
         onSuccess();
       } else {
@@ -295,7 +315,7 @@ function RegisterForm({ onSwitch, onSuccess }: { onSwitch: () => void; onSuccess
         </div>
         <div className="space-y-2">
           <Label htmlFor="password">Password <span className="text-destructive">*</span></Label>
-          <Input id="password" type="password" required placeholder="••••••••" minLength={8} value={password} onChange={(e) => setPassword(e.target.value)} />
+          <PasswordInput id="password" required placeholder="••••••••" minLength={8} value={password} onChange={(e) => setPassword(e.target.value)} />
         </div>
 
         <Button type="submit" disabled={loading} className="w-full bg-primary hover:bg-primary/95 text-white">

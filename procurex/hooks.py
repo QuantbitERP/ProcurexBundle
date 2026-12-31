@@ -20,5 +20,5 @@ page_renderer = ["procurex.renderer.ProcureXSPARenderer"]
 
 # Build in the Bench/Cloud asset stage, then reuse that output on each site.
 after_build = "procurex.build.build_custom_ui"
-after_install = "procurex.build.build_custom_ui"
-after_migrate = "procurex.build.build_custom_ui"
+after_install = ["procurex.access.ensure_roles", "procurex.build.build_custom_ui"]
+after_migrate = ["procurex.access.ensure_roles", "procurex.build.build_custom_ui"]
