@@ -1,5 +1,7 @@
 """Lookups and checks for the supplier registration form."""
 
+import unicodedata
+
 import frappe
 import pycountry
 from frappe import _
@@ -24,6 +26,10 @@ def _has_india_compliance():
 	return "india_compliance" in frappe.get_installed_apps()
 
 
+def _without_accents(text):
+	return "".join(c for c in unicodedata.normalize("NFKD", text) if not unicodedata.combining(c))
+
+
 @frappe.whitelist()
 def get_countries():
 	return frappe.get_all("Country", pluck="name", order_by="name asc")
@@ -45,7 +51,13 @@ def get_states(country=None):
 		return []
 
 	subdivisions = pycountry.subdivisions.get(country_code=code.upper()) or []
-	return sorted({s.name for s in subdivisions if not s.parent_code})
+	names = {s.name for s in subdivisions if not s.parent_code}
+
+	# pycountry writes "Mahārāshtra"; Indian addresses and GST use the unaccented spelling.
+	if country == "India":
+		names = {_without_accents(name) for name in names}
+
+	return sorted(names)
 
 
 @frappe.whitelist()

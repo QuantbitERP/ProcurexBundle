@@ -325,9 +325,10 @@ def get_supplier_info(user_id, supplier_name):
     info = {
         "supplierName": supplier_doc.supplier_name or "",
         "supplierType": supplier_doc.supplier_type or "",
-        "pan": supplier_doc.pan or "",
-        "gstNo": supplier_doc.gstin or "",
-        "gstCategory": supplier_doc.gst_category or "",
+        # These three fields exist only where India Compliance is installed
+        "pan": supplier_doc.get("pan") or supplier_doc.tax_id or "",
+        "gstNo": supplier_doc.get("gstin") or "",
+        "gstCategory": supplier_doc.get("gst_category") or "",
         "isMsme": False,  # Ignored as requested
         "addressLine1": "",
         "addressLine2": "",

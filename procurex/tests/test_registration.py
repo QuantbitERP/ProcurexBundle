@@ -3,9 +3,11 @@ from unittest.mock import patch
 
 import frappe
 
-from procurex import registration
+from procurex import api, registration
 
 EMAIL = "registration.test@example.com"
+# GST checks and fields exist only where India Compliance is installed
+HAS_GST = "india_compliance" in frappe.get_installed_apps()
 
 
 def field(fieldname, fieldtype="Data", **kw):
@@ -29,6 +31,13 @@ class TestRegistration(unittest.TestCase):
 		self.addCleanup(patcher.stop)
 		self.addCleanup(frappe.db.rollback)
 		frappe.set_user("Administrator")
+
+	def test_indian_states_without_india_compliance(self):
+		with patch.object(registration, "_has_india_compliance", return_value=False):
+			states = registration.get_states("India")
+		self.assertIn("Maharashtra", states)
+		self.assertIn("Jammu and Kashmir", states)
+		self.assertTrue(all(state.isascii() for state in states))
 
 	def extra(self, *fields):
 		with patch("procurex.registration.frappe.get_meta", return_value=meta_with(*fields)):
@@ -65,13 +74,23 @@ class TestRegistration(unittest.TestCase):
 		check = registration.validate_location_and_tax
 		india = dict(country="India", state="Maharashtra", pincode="400001", pan="ABCPE1234F", gstin="", gst_category="Unregistered")
 		self.assertEqual(check(**india)["gst_category"], "Unregistered")
-		for bad in ({"state": "Texas"}, {"country": "Nowhere"}, {"pan": "123"}, {"pincode": ""}, {"gst_category": "Registered Regular"}):
+		bad_values = [{"state": "Texas"}, {"country": "Nowhere"}, {"pincode": ""}]
+		if HAS_GST:
+			bad_values += [{"pan": "123"}, {"gst_category": "Registered Regular"}]
+		for bad in bad_values:
 			self.assertRaises(frappe.ValidationError, check, **{**india, **bad})
 		abroad = check(country="United Arab Emirates", state=registration.get_states("United Arab Emirates")[0],
 			pincode="", pan="TRN-100", gstin="ignored", gst_category="Unregistered")
 		self.assertEqual((abroad["gstin"], abroad["gst_category"]), ("", "Overseas"))
 
 	def approve(self, **values):
+		# The setup wizard creates this group; a freshly installed site has not run it
+		if not frappe.db.exists("Supplier Group", "All Supplier Groups"):
+			frappe.get_doc({"doctype": "Supplier Group", "supplier_group_name": "All Supplier Groups", "is_group": 1}).insert(
+				ignore_permissions=True
+			)
+		if not frappe.db.exists("Address Template", {"is_default": 1}):
+			frappe.get_doc({"doctype": "Address Template", "country": "India", "is_default": 1}).insert(ignore_permissions=True)
 		doc = frappe.get_doc({
 			"doctype": "Supplier Details", "email_address": EMAIL, "contact_no": "9876543210",
 			"status": "Pending Approval",
@@ -87,4 +106,10 @@ class TestRegistration(unittest.TestCase):
 		with patch.object(registration, "get_extra_supplier_fields", return_value={"fields": fields, "unsupported": []}):
 			supplier = self.approve(additional_details='{"website": "https://example.com"}', gst_category="Unregistered")
 		self.assertEqual(supplier.website, "https://example.com")
-		self.assertEqual((supplier.country, supplier.pan, supplier.gst_category), ("India", "ABCPE1234F", "Unregistered"))
+		self.assertEqual((supplier.country, supplier.tax_id), ("India", "ABCPE1234F"))
+		if HAS_GST:
+			self.assertEqual((supplier.pan, supplier.gst_category), ("ABCPE1234F", "Unregistered"))
+
+		# The approved supplier can load their profile, with or without India Compliance
+		info = api.get_supplier_info(EMAIL, supplier.name)
+		self.assertEqual((info["supplierName"], info["pan"]), ("Registration Test Co", "ABCPE1234F"))
