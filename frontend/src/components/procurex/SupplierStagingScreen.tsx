@@ -18,7 +18,9 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { toast } from "sonner";
-import { clearSession, saveSupplier } from "@/lib/auth-store";
+import { clearSession } from "@/lib/auth-store";
+import { SearchableSelect } from "@/components/procurex/SearchableSelect";
+import { ExtraFieldInput, useRegistrationData, type ExtraField } from "@/components/procurex/registration-fields";
 
 type StagingStatus = "Draft" | "Pending Approval" | "Rejected" | "Suspended";
 
@@ -44,6 +46,16 @@ export function SupplierStagingScreen({
     postalCode: "",
   });
 
+  const [extra, setExtra] = useState<Record<string, string>>({});
+
+  const countries = useRegistrationData<string[]>("get_countries", {}, []);
+  const states = useRegistrationData<string[]>("get_states", { country: form.country }, []);
+  const cities = useRegistrationData<string[]>("get_cities", { country: form.country, state: form.state }, []);
+  const extraFields = useRegistrationData<{ fields: ExtraField[] }>("get_extra_supplier_fields", {}, { fields: [] }).fields;
+
+  const isIndia = form.country === "India";
+  const needsGstin = isIndia && form.gstCategory !== "Unregistered";
+
   const handleLogout = async () => {
     await clearSession();
     window.location.href = "/auth";
@@ -55,8 +67,18 @@ export function SupplierStagingScreen({
       toast.error("Supplier Name is required.");
       return;
     }
-    if (form.pan.length !== 10) {
+    if (isIndia && form.pan.length !== 10) {
       toast.error("PAN must be exactly 10 characters.");
+      return;
+    }
+    // The searchable lists are not native inputs, so the browser cannot check them
+    if (states.length > 0 && !form.state) {
+      toast.error("Please select a State.");
+      return;
+    }
+    const unanswered = extraFields.find((f) => !extra[f.fieldname]);
+    if (unanswered) {
+      toast.error(`${unanswered.label} is required.`);
       return;
     }
     setSubmitting(true);
@@ -71,7 +93,7 @@ export function SupplierStagingScreen({
           supplier_name: form.supplierName.trim(),
           supplier_type: form.supplierType,
           pan: form.pan.toUpperCase(),
-          gstin: form.gstNo.toUpperCase(),
+          gstin: needsGstin ? form.gstNo.toUpperCase() : "",
           gst_category: form.gstCategory,
           address_line1: form.addressLine1,
           address_line2: form.addressLine2,
@@ -79,6 +101,7 @@ export function SupplierStagingScreen({
           state: form.state,
           country: form.country,
           pincode: form.postalCode,
+          additional_details: extra,
         }),
       });
 
@@ -171,45 +194,53 @@ export function SupplierStagingScreen({
                 </div>
 
                 <div className="space-y-1.5">
-                  <Label htmlFor="pan">PAN <span className="text-destructive">*</span></Label>
+                  <Label htmlFor="pan">
+                    {isIndia ? "PAN" : "Tax ID"} {isIndia && <span className="text-destructive">*</span>}
+                  </Label>
                   <Input 
                     id="pan" 
-                    required 
-                    maxLength={10} 
-                    placeholder="ABCDE1234F" 
+                    required={isIndia}
+                    maxLength={isIndia ? 10 : 30} 
+                    placeholder={isIndia ? "ABCPE1234F" : ""} 
                     value={form.pan} 
                     onChange={(e) => setForm({ ...form, pan: e.target.value.toUpperCase() })} 
                   />
                 </div>
 
-                <div className="space-y-1.5">
-                  <Label htmlFor="gstNo">GST No <span className="text-destructive">*</span></Label>
-                  <Input 
-                    id="gstNo" 
-                    required 
-                    maxLength={15} 
-                    placeholder="27AAAAA0000A1Z5" 
-                    value={form.gstNo} 
-                    onChange={(e) => setForm({ ...form, gstNo: e.target.value.toUpperCase() })} 
-                  />
-                </div>
+                {isIndia && (
+                  <>
+                    <div className="space-y-1.5">
+                      <Label htmlFor="gstCategory">GST Category</Label>
+                      <Select 
+                        value={form.gstCategory} 
+                        onValueChange={(v) => setForm({ ...form, gstCategory: v })}
+                      >
+                        <SelectTrigger id="gstCategory" className="w-full bg-background border-input">
+                          <SelectValue placeholder="Select Category" />
+                        </SelectTrigger>
+                        <SelectContent>
+                          <SelectItem value="Registered Regular">Registered Regular</SelectItem>
+                          <SelectItem value="Registered Composition">Registered Composition</SelectItem>
+                          <SelectItem value="Unregistered">Unregistered</SelectItem>
+                        </SelectContent>
+                      </Select>
+                    </div>
 
-                <div className="space-y-1.5">
-                  <Label htmlFor="gstCategory">GST Category</Label>
-                  <Select 
-                    value={form.gstCategory} 
-                    onValueChange={(v) => setForm({ ...form, gstCategory: v })}
-                  >
-                    <SelectTrigger id="gstCategory" className="w-full bg-background border-input">
-                      <SelectValue placeholder="Select Category" />
-                    </SelectTrigger>
-                    <SelectContent>
-                      <SelectItem value="Registered Regular">Registered Regular</SelectItem>
-                      <SelectItem value="Registered Composition">Registered Composition</SelectItem>
-                      <SelectItem value="Unregistered">Unregistered</SelectItem>
-                    </SelectContent>
-                  </Select>
-                </div>
+                    {needsGstin && (
+                      <div className="space-y-1.5">
+                        <Label htmlFor="gstNo">GST No <span className="text-destructive">*</span></Label>
+                        <Input 
+                          id="gstNo" 
+                          required 
+                          maxLength={15} 
+                          placeholder="27AAAAA0000A1Z5" 
+                          value={form.gstNo} 
+                          onChange={(e) => setForm({ ...form, gstNo: e.target.value.toUpperCase() })} 
+                        />
+                      </div>
+                    )}
+                  </>
+                )}
               </div>
 
               <h3 className="text-xs font-semibold uppercase tracking-wider text-muted-foreground pt-4">Address Details</h3>
@@ -232,42 +263,76 @@ export function SupplierStagingScreen({
                   />
                 </div>
                 <div className="space-y-1.5">
+                  <Label htmlFor="country">Country <span className="text-destructive">*</span></Label>
+                  <SearchableSelect
+                    id="country"
+                    value={form.country}
+                    options={countries}
+                    placeholder="Select Country"
+                    onChange={(country) => {
+                      if (country !== form.country) setForm({ ...form, country, state: "", city: "" });
+                    }}
+                  />
+                </div>
+                <div className="space-y-1.5">
+                  <Label htmlFor="state">State {(isIndia || states.length > 0) && <span className="text-destructive">*</span>}</Label>
+                  {states.length > 0 ? (
+                    <SearchableSelect
+                      id="state"
+                      value={form.state}
+                      options={states}
+                      placeholder="Select State"
+                      onChange={(state) => {
+                        if (state !== form.state) setForm({ ...form, state, city: "" });
+                      }}
+                    />
+                  ) : (
+                    <Input id="state" value={form.state} onChange={(e) => setForm({ ...form, state: e.target.value })} />
+                  )}
+                </div>
+                <div className="space-y-1.5">
                   <Label htmlFor="city">City <span className="text-destructive">*</span></Label>
                   <Input 
                     id="city" 
                     required 
+                    list="city-suggestions"
+                    autoComplete="off"
+                    placeholder="Type or pick a city"
                     value={form.city} 
                     onChange={(e) => setForm({ ...form, city: e.target.value })} 
                   />
+                  <datalist id="city-suggestions">
+                    {cities.map((city) => (
+                      <option key={city} value={city} />
+                    ))}
+                  </datalist>
                 </div>
                 <div className="space-y-1.5">
-                  <Label htmlFor="state">State <span className="text-destructive">*</span></Label>
-                  <Input 
-                    id="state" 
-                    required 
-                    value={form.state} 
-                    onChange={(e) => setForm({ ...form, state: e.target.value })} 
-                  />
-                </div>
-                <div className="space-y-1.5">
-                  <Label htmlFor="country">Country</Label>
-                  <Input 
-                    id="country" 
-                    required 
-                    value={form.country} 
-                    onChange={(e) => setForm({ ...form, country: e.target.value })} 
-                  />
-                </div>
-                <div className="space-y-1.5">
-                  <Label htmlFor="postalCode">Pincode / Postal Code <span className="text-destructive">*</span></Label>
+                  <Label htmlFor="postalCode">Pincode / Postal Code {isIndia && <span className="text-destructive">*</span>}</Label>
                   <Input 
                     id="postalCode" 
-                    required 
+                    required={isIndia}
                     value={form.postalCode} 
                     onChange={(e) => setForm({ ...form, postalCode: e.target.value })} 
                   />
                 </div>
               </div>
+
+              {extraFields.length > 0 && (
+                <>
+                  <h3 className="text-xs font-semibold uppercase tracking-wider text-muted-foreground pt-4">Additional Details</h3>
+                  <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                    {extraFields.map((field) => (
+                      <ExtraFieldInput
+                        key={field.fieldname}
+                        field={field}
+                        value={extra[field.fieldname] ?? ""}
+                        onChange={(v) => setExtra((prev) => ({ ...prev, [field.fieldname]: v }))}
+                      />
+                    ))}
+                  </div>
+                </>
+              )}
             </div>
 
             <div className="flex gap-4 pt-6">

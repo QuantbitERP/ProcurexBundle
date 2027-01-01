@@ -32,7 +32,7 @@ import {
 } from "@/components/ui/dialog";
 import {
   findSupplier,
-  getSession,
+  syncSession,
   saveSupplier,
   type Supplier,
 } from "@/lib/auth-store";
@@ -96,12 +96,10 @@ function SupplierPortalPage() {
 
   useEffect(() => {
     document.title = "Supplier Portal — ProcureX";
-    const email = getSession();
-    if (!email) {
-      navigate({ to: "/auth", replace: true });
-      return;
-    }
-    setSupplier(findSupplier(email) ?? null);
+    syncSession().then((user) => {
+      if (!user) navigate({ to: "/auth", replace: true });
+      setSupplier(user);
+    });
   }, [navigate]);
 
   const completion = useMemo(() => computeCompletion(supplier), [supplier]);

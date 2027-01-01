@@ -2,6 +2,8 @@ import frappe
 from frappe import _
 from frappe.utils import flt
 
+from procurex import access, registration
+
 @frappe.whitelist(allow_guest=True)
 def signup(
     supplier_name,
@@ -134,7 +136,8 @@ def submit_supplier_details(
     city=None,
     state=None,
     country=None,
-    pincode=None
+    pincode=None,
+    additional_details=None
 ):
     user = frappe.session.user
     if user == "Guest":
@@ -146,6 +149,9 @@ def submit_supplier_details(
     if not supp_details_name:
         frappe.throw(_("Supplier Details registration not found for user {0}.").format(user), frappe.DoesNotExistError)
 
+    checked = registration.validate_location_and_tax(country, state, pincode, pan, gstin, gst_category)
+    additional = registration.clean_additional_details(additional_details)
+
     try:
         supp_details = frappe.get_doc("Supplier Details", supp_details_name)
         
@@ -156,12 +162,15 @@ def submit_supplier_details(
         # Update details
         supp_details.supplier_name = supplier_name
         supp_details.supplier_type = supplier_type
-        supp_details.tax_id = pan
+        supp_details.tax_id = checked["pan"]
+        supp_details.gstin = checked["gstin"]
+        supp_details.gst_category = checked["gst_category"]
+        supp_details.additional_details = frappe.as_json(additional) if additional else None
         supp_details.address_line1 = address_line1
         supp_details.address_line2 = address_line2
         supp_details.city = city
         supp_details.state = state
-        supp_details.country = country or "India"
+        supp_details.country = checked["country"]
         supp_details.pincode = pincode
         supp_details.status = "Pending Approval"
         
@@ -191,25 +200,15 @@ def login(usr, pwd):
     email = user_doc.email or user_doc.name
     roles = frappe.get_roles(logged_in_user)
 
-    is_admin_or_pm = logged_in_user == "Administrator" or "Administrator" in roles or "System Manager" in roles or "Purchase Manager" in roles
-
-    if is_admin_or_pm:
-        role = "Administrator"
-        if "Purchase Manager" in roles:
-            role = "Purchase Manager"
-        elif "System Manager" in roles:
-            role = "System Manager"
-        elif "Administrator" in roles:
-            role = "Administrator"
-        elif roles:
-            role = roles[0]
-
+    staff_role = access.get_staff_role(logged_in_user)
+    if staff_role:
         return {
             "email": email,
-            "role": role,
+            "role": staff_role,
             "username": logged_in_user,
             "supplierName": "",
-            "status": "Approved"
+            "status": "Approved",
+            "access": access.get_access(logged_in_user),
         }
 
     # Intercept to check Supplier Details status
@@ -222,13 +221,15 @@ def login(usr, pwd):
             "email": email,
             "status": supp_details.status,
             "role": "Supplier",
-            "message": _("Staging account status: ") + supp_details.status
+            "message": _("Staging account status: ") + supp_details.status,
+            "access": access.get_access(frappe.session.user),
         }
 
     is_supplier = "Supplier" in roles
     if not is_supplier:
         return {
             "email": email,
+            "access": [],
             "role": roles[0] if roles else "Supplier",
             "username": logged_in_user,
             "supplierName": "",
@@ -260,25 +261,15 @@ def get_current_supplier():
     email = user_doc.email or user_doc.name
     roles = frappe.get_roles(user)
 
-    is_admin_or_pm = user == "Administrator" or "Administrator" in roles or "System Manager" in roles or "Purchase Manager" in roles
-
-    if is_admin_or_pm:
-        role = "Administrator"
-        if "Purchase Manager" in roles:
-            role = "Purchase Manager"
-        elif "System Manager" in roles:
-            role = "System Manager"
-        elif "Administrator" in roles:
-            role = "Administrator"
-        elif roles:
-            role = roles[0]
-
+    staff_role = access.get_staff_role(user)
+    if staff_role:
         return {
             "email": email,
-            "role": role,
+            "role": staff_role,
             "username": user,
             "supplierName": "",
-            "status": "Approved"
+            "status": "Approved",
+            "access": access.get_access(user),
         }
 
     # Intercept to check Supplier Details status
@@ -291,13 +282,15 @@ def get_current_supplier():
             "email": email,
             "status": supp_details.status,
             "role": "Supplier",
-            "message": _("Staging account status: ") + supp_details.status
+            "message": _("Staging account status: ") + supp_details.status,
+            "access": access.get_access(frappe.session.user),
         }
 
     is_supplier = "Supplier" in roles
     if not is_supplier:
         return {
             "email": email,
+            "access": [],
             "role": roles[0] if roles else "Supplier",
             "username": user,
             "supplierName": "",
@@ -326,15 +319,16 @@ def get_supplier_info(user_id, supplier_name):
             ["Dynamic Link", "link_doctype", "=", "Supplier"],
             ["Dynamic Link", "link_name", "=", supplier_name]
         ],
-        fields=["address_line1", "address_line2", "city", "state", "county", "pincode"]
+        fields=["address_line1", "address_line2", "city", "state", "country", "pincode"]
     )
 
     info = {
         "supplierName": supplier_doc.supplier_name or "",
         "supplierType": supplier_doc.supplier_type or "",
-        "pan": supplier_doc.pan or "",
-        "gstNo": supplier_doc.gstin or "",
-        "gstCategory": supplier_doc.gst_category or "",
+        # These three fields exist only where India Compliance is installed
+        "pan": supplier_doc.get("pan") or supplier_doc.tax_id or "",
+        "gstNo": supplier_doc.get("gstin") or "",
+        "gstCategory": supplier_doc.get("gst_category") or "",
         "isMsme": False,  # Ignored as requested
         "addressLine1": "",
         "addressLine2": "",
@@ -344,7 +338,8 @@ def get_supplier_info(user_id, supplier_name):
         "postalCode": "",
         "email": user_doc.email or user_doc.name,
         "contactNo": user_doc.phone or "",
-        "role": "Supplier"
+        "role": "Supplier",
+        "access": access.get_access(user_id),
     }
 
     if addresses:
@@ -353,7 +348,7 @@ def get_supplier_info(user_id, supplier_name):
         info["addressLine2"] = addr.get("address_line2") or ""
         info["city"] = addr.get("city") or ""
         info["state"] = addr.get("state") or ""
-        info["country"] = addr.get("county") or ""  # Mapped county to country representation
+        info["country"] = addr.get("country") or ""
         info["postalCode"] = addr.get("pincode") or ""
 
     return info
@@ -366,13 +361,7 @@ def get_rfqs():
         frappe.throw(_("Not logged in"), frappe.PermissionError)
 
     roles = frappe.get_roles(user)
-    is_admin_or_staff = (
-        user == "Administrator"
-        or "Administrator" in roles
-        or "System Manager" in roles
-        or "Purchase Manager" in roles
-        or "Finance Controller" in roles
-    )
+    is_admin_or_staff = access.get_staff_role(user) is not None
 
     supplier_id = None
     if not is_admin_or_staff:
@@ -482,13 +471,7 @@ def get_supplier_quotations():
         frappe.throw(_("Not logged in"), frappe.PermissionError)
 
     roles = frappe.get_roles(user)
-    is_admin_or_staff = (
-        user == "Administrator"
-        or "Administrator" in roles
-        or "System Manager" in roles
-        or "Purchase Manager" in roles
-        or "Finance Controller" in roles
-    )
+    is_admin_or_staff = access.get_staff_role(user) is not None
 
     supplier_id = None
     if not is_admin_or_staff:
@@ -682,13 +665,7 @@ def get_open_rfqs_for_supplier():
         frappe.throw(_("Not logged in"), frappe.PermissionError)
 
     roles = frappe.get_roles(user)
-    is_admin_or_staff = (
-        user == "Administrator"
-        or "Administrator" in roles
-        or "System Manager" in roles
-        or "Purchase Manager" in roles
-        or "Finance Controller" in roles
-    )
+    is_admin_or_staff = access.get_staff_role(user) is not None
 
     supplier_id = None
     if not is_admin_or_staff:
@@ -792,13 +769,7 @@ def get_purchase_orders():
         frappe.throw(_("Not logged in"), frappe.PermissionError)
 
     roles = frappe.get_roles(user)
-    is_admin_or_staff = (
-        user == "Administrator"
-        or "Administrator" in roles
-        or "System Manager" in roles
-        or "Purchase Manager" in roles
-        or "Finance Controller" in roles
-    )
+    is_admin_or_staff = access.get_staff_role(user) is not None
 
     supplier_id = None
     if not is_admin_or_staff:
@@ -1030,13 +1001,7 @@ def get_purchase_invoices():
         frappe.throw(_("Not logged in"), frappe.PermissionError)
 
     roles = frappe.get_roles(user)
-    is_admin_or_staff = (
-        user == "Administrator"
-        or "Administrator" in roles
-        or "System Manager" in roles
-        or "Purchase Manager" in roles
-        or "Finance Controller" in roles
-    )
+    is_admin_or_staff = access.get_staff_role(user) is not None
 
     supplier_id = None
     if not is_admin_or_staff:
@@ -1294,7 +1259,7 @@ def get_purchase_invoices():
     return result
 
 
-@frappe.whitelist(allow_guest=True)
+# Not whitelisted on purpose: this swaps out password checking. Run with `bench execute` on a test site.
 def run_supplier_workflow_tests():
     import frappe
     import frappe.model.delete_doc
@@ -1469,6 +1434,7 @@ def get_all_suppliers(start=0, page_length=10, status=None, category=None, risk_
     user = frappe.session.user
     if user == "Guest":
         frappe.throw(_("Not logged in"), frappe.PermissionError)
+    access.require("supplier-360")
 
     try:
         start = int(start)
@@ -1728,6 +1694,7 @@ def get_avl_data():
     user = frappe.session.user
     if user == "Guest":
         frappe.throw(_("Not logged in"), frappe.PermissionError)
+    access.require("avl")
 
     # ── 1. Fetch standard Supplier records ────────────────────────────────────
     standard_suppliers = frappe.get_all(

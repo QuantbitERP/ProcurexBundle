@@ -7,6 +7,8 @@ from frappe import _
 from frappe.model.document import Document
 from frappe.utils import validate_email_address
 
+from procurex import registration
+
 class SupplierDetails(Document):
 	def validate(self):
 		if self.email_address:
@@ -32,16 +34,39 @@ class SupplierDetails(Document):
 		if supplier_name_exists:
 			frappe.throw(_("Supplier with name {0} already exists.").format(self.supplier_name))
 
+		# Mandatory fields this site has added to Supplier
+		extra = registration.get_extra_supplier_fields()
+		additional = registration.clean_additional_details(self.get("additional_details"))
+
+		country = self.country or "India"
+		gstin = self.get("gstin") or ""
+		gst_category = self.get("gst_category") or (
+			"Registered Regular" if gstin else "Unregistered" if country == "India" else "Overseas"
+		)
+
 		# Create Supplier
 		supplier = frappe.get_doc({
+			**additional,
 			"doctype": "Supplier",
 			"supplier_name": self.supplier_name,
 			"supplier_type": self.supplier_type or "Company",
 			"supplier_group": self.supplier_group or "All Supplier Groups",
-			"pan": self.tax_id,
+			# A foreign tax ID is not a PAN and would fail PAN validation
+			"pan": self.tax_id if country == "India" else None,
+			"tax_id": self.tax_id,
+			"country": country,
+			"gstin": gstin,
+			"gst_category": gst_category,
 			"portal_users": [{"user": self.email_address}]
 		})
+		# Fields the form cannot collect are left for the administrator to fill on the Supplier
+		if extra["unsupported"]:
+			supplier.flags.ignore_mandatory = True
 		supplier.insert(ignore_permissions=True)
+		if extra["unsupported"]:
+			frappe.msgprint(
+				_("Please complete these fields on Supplier {0}: {1}").format(supplier.name, ", ".join(extra["unsupported"]))
+			)
 
 		# Create Address and link it to Supplier
 		if self.address_line1:
@@ -53,8 +78,10 @@ class SupplierDetails(Document):
 				"address_line2": self.address_line2 or "",
 				"city": self.city or "",
 				"state": self.state or "",
-				"country": self.country or "India",
+				"country": country,
 				"pincode": self.pincode or "",
+				"gstin": gstin,
+				"gst_category": gst_category,
 				"links": [{"link_doctype": "Supplier", "link_name": supplier.name}]
 			})
 			address.insert(ignore_permissions=True)

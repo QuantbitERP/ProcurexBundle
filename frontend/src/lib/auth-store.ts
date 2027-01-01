@@ -16,6 +16,7 @@ export type Supplier = {
   password?: string;
   status?: string;
   role?: string;
+  access?: string[];
 };
 
 const SUPPLIERS_KEY = "procurex.suppliers";
@@ -67,75 +68,79 @@ export function getSession(): string | null {
 }
 
 export async function clearSession() {
-  const w = safeWindow();
-  if (w) {
-    w.localStorage.removeItem(SESSION_KEY);
-    w.localStorage.removeItem(ROLE_KEY);
-  }
+  forgetSession();
   try {
-    await fetch("/api/method/logout", { method: "POST" });
+    const res = await fetch("/api/method/logout", { method: "POST" });
+    if (res.ok) return;
+    // The token goes stale if Desk logged in again since this tab loaded. Get the current one and retry.
+    const page = await (await fetch("/procurex", { credentials: "include" })).text();
+    const token = page.match(/window\.csrf_token="([^"]+)"/)?.[1];
+    if (token) {
+      await fetch("/api/method/logout", { method: "POST", headers: { "X-Frappe-CSRF-Token": token } });
+    }
   } catch (err) {
     console.error("Failed to call backend logout", err);
   }
 }
 
 let lastVerifiedTime = 0;
+let verifiedUser = "";
 const VERIFICATION_CACHE_MS = 5 * 60 * 1000; // 5 minutes session verification cache
+
+/** The user Frappe says is signed in. It changes when someone logs in or out in another tab. */
+function frappeUser(): string {
+  const match = safeWindow()?.document.cookie.match(/(?:^|;)\s*user_id=([^;]*)/);
+  return match ? decodeURIComponent(match[1]) : "";
+}
 
 /** Call this immediately after a successful login to prevent syncSession from
  *  making a redundant get_current_supplier call when we already have fresh data. */
 export function markSessionVerified() {
   lastVerifiedTime = Date.now();
+  verifiedUser = frappeUser();
 }
 
+/** True once Frappe's signed-in user is no longer the one this tab checked. */
+export function sessionChanged(): boolean {
+  return verifiedUser !== "" && frappeUser() !== verifiedUser;
+}
+
+function forgetSession() {
+  safeWindow()?.localStorage.removeItem(SESSION_KEY);
+  safeWindow()?.localStorage.removeItem(ROLE_KEY);
+  lastVerifiedTime = 0;
+}
+
+/** Frappe's session decides who is signed in, including a login made from Desk. */
 export async function syncSession(): Promise<Supplier | null> {
   const email = getSession();
-  if (!email) return null;
+  const cached = email ? findSupplier(email) : undefined;
 
-  // Return cached supplier if we've verified recently (5 min window)
-  const now = Date.now();
-  if (now - lastVerifiedTime < VERIFICATION_CACHE_MS) {
-    const supplier = findSupplier(email);
-    if (supplier) return supplier;
+  if (cached?.access && frappeUser() === verifiedUser && Date.now() - lastVerifiedTime < VERIFICATION_CACHE_MS) {
+    return cached;
   }
 
   try {
-    const res = await fetch("/api/method/procurex.api.get_current_supplier", {
-      method: "POST",
-      credentials: "include", // ensure session cookies are always sent
-      headers: {
-        "Content-Type": "application/json",
-      },
-    });
+    // GET needs no CSRF token, which may be stale if the login happened in another tab
+    const res = await fetch("/api/method/procurex.api.get_current_supplier", { credentials: "include" });
 
-    if (!res.ok) {
-      // API call failed — fall back to local cache rather than clearing immediately.
-      // Cookies may not propagate on very first request after login; local data is
-      // still authoritative if a session key exists.
-      const cached = findSupplier(email);
-      if (cached) return cached;
-      // Only clear if there is truly no locally stored data
-      const w = safeWindow();
-      if (w) {
-        w.localStorage.removeItem(SESSION_KEY);
+    if (res.ok) {
+      const supplier: Supplier | undefined = (await res.json()).message;
+      if (supplier) {
+        saveSupplier(supplier);
+        setSession(supplier.email);
+        setRole(supplier.role || "Supplier");
+        markSessionVerified();
+        return supplier;
       }
+    }
+    if (res.ok || res.status < 500) {
+      forgetSession();
       return null;
     }
-
-    const data = await res.json();
-    if (data.message) {
-      const supplier: Supplier = data.message;
-      saveSupplier(supplier);
-      setSession(supplier.email);
-      setRole(supplier.role || "Supplier");
-      lastVerifiedTime = Date.now();
-      return supplier;
-    }
-    // Unexpected empty message — use cached data
-    return findSupplier(email) ?? null;
   } catch (error) {
     console.error("Error syncing session with Frappe", error);
-    // Network error — use locally cached supplier data
-    return findSupplier(email) ?? null;
   }
+  // Server or network trouble: keep showing what we last knew. The APIs still enforce access.
+  return cached ?? null;
 }

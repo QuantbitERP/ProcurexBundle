@@ -13,12 +13,15 @@
   "supplier_group",
   "supplier_type",
   "tax_id",
+  "gstin",
+  "gst_category",
   "address_line1",
   "address_line2",
   "city",
   "state",
   "country",
   "pincode",
+  "additional_details",
   "status",
   "user",
   "supplier"
@@ -66,7 +69,17 @@
   {
    "fieldname": "tax_id",
    "fieldtype": "Data",
-   "label": "Tax ID / GSTIN"
+   "label": "PAN / Tax ID"
+  },
+  {
+   "fieldname": "gstin",
+   "fieldtype": "Data",
+   "label": "GSTIN"
+  },
+  {
+   "fieldname": "gst_category",
+   "fieldtype": "Data",
+   "label": "GST Category"
   },
   {
    "fieldname": "address_line1",
@@ -99,6 +112,11 @@
    "label": "Pincode"
   },
   {
+   "fieldname": "additional_details",
+   "fieldtype": "JSON",
+   "label": "Additional Supplier Details"
+  },
+  {
    "fieldname": "status",
    "fieldtype": "Select",
    "label": "Status",
@@ -121,7 +139,7 @@
  ],
  "index_web_pages_for_search": 1,
  "links": [],
- "modified": "2026-07-17 17:25:00.000000",
+ "modified": "2026-12-31 00:00:00.000000",
  "modified_by": "Administrator",
  "module": "ProcureX",
  "name": "Supplier Details",
