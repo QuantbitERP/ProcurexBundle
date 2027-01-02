@@ -34,14 +34,32 @@ class SupplierDetails(Document):
 		if supplier_name_exists:
 			frappe.throw(_("Supplier with name {0} already exists.").format(self.supplier_name))
 
-		# Mandatory fields this site has added to Supplier
-		extra = registration.get_extra_supplier_fields()
-		additional = registration.clean_additional_details(self.get("additional_details"))
-
 		country = self.country or "India"
 		gstin = self.get("gstin") or ""
 		gst_category = self.get("gst_category") or (
 			"Registered Regular" if gstin else "Unregistered" if country == "India" else "Overseas"
+		)
+
+		# Fields this site has added to Supplier
+		extra = registration.get_extra_supplier_fields()
+		additional = registration.clean_additional_details(
+			self.get("additional_details"),
+			{
+				"supplier_name": self.supplier_name,
+				"supplier_type": self.supplier_type or "Company",
+				"supplier_group": self.supplier_group or "All Supplier Groups",
+				"country": country,
+				"pan": self.tax_id if country == "India" else None,
+				"tax_id": self.tax_id,
+				"gstin": gstin,
+				"gst_category": gst_category,
+			},
+			owner=self.email_address,
+		)
+		# Frappe still demands an always-mandatory field that its own rule has hidden
+		hidden_mandatory = any(
+			f["reqd"] and f["depends_on"] and f["fieldname"] not in additional
+			for f in extra["fields"] if "reqd" in f and "depends_on" in f
 		)
 
 		# Create Supplier
@@ -60,7 +78,7 @@ class SupplierDetails(Document):
 			"portal_users": [{"user": self.email_address}]
 		})
 		# Fields the form cannot collect are left for the administrator to fill on the Supplier
-		if extra["unsupported"]:
+		if extra["unsupported"] or hidden_mandatory:
 			supplier.flags.ignore_mandatory = True
 		supplier.insert(ignore_permissions=True)
 		if extra["unsupported"]:

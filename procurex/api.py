@@ -150,7 +150,17 @@ def submit_supplier_details(
         frappe.throw(_("Supplier Details registration not found for user {0}.").format(user), frappe.DoesNotExistError)
 
     checked = registration.validate_location_and_tax(country, state, pincode, pan, gstin, gst_category)
-    additional = registration.clean_additional_details(additional_details)
+    additional = registration.clean_additional_details(
+        additional_details,
+        {
+            "supplier_name": supplier_name,
+            "supplier_type": supplier_type,
+            "supplier_group": "All Supplier Groups",
+            **checked,
+            "tax_id": checked["pan"],
+        },
+        owner=user,
+    )
 
     try:
         supp_details = frappe.get_doc("Supplier Details", supp_details_name)

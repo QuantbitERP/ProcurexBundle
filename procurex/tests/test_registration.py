@@ -56,19 +56,75 @@ class TestRegistration(unittest.TestCase):
 			field("optional", reqd=0),
 			field("msme_no"),
 			field("tier", "Select", options="\nA\nB"),
-			field("certificate", "Attach"),
+			field("documents", "Table"),
 			field("owner_user", "Link", options="User"),
 		)
 		self.assertEqual([f["fieldname"] for f in out["fields"]], ["msme_no", "tier"])
 		self.assertEqual(out["fields"][1]["options"], ["A", "B"])
-		self.assertEqual(out["unsupported"], ["Certificate", "Owner_User"])
+		self.assertEqual(out["unsupported"], ["Documents", "Owner_User"])
 
 	def test_additional_details_are_required_and_filtered(self):
-		fields = [{"fieldname": "tier", "label": "Tier", "fieldtype": "Select", "options": ["A", "B"]}]
+		fields = [{"fieldname": "tier", "label": "Tier", "fieldtype": "Select", "options": ["A", "B"], "reqd": True}]
 		with patch.object(registration, "get_extra_supplier_fields", return_value={"fields": fields, "unsupported": []}):
 			self.assertEqual(registration.clean_additional_details('{"tier": "A", "disabled": 1}'), {"tier": "A"})
 			self.assertRaises(frappe.ValidationError, registration.clean_additional_details, "{}")
 			self.assertRaises(frappe.ValidationError, registration.clean_additional_details, {"tier": "Z"})
+
+	def msme(self):
+		"""A conditional setup like a site would build in Customize Form."""
+		custom = dict(reqd=0, is_custom_field=1, is_system_generated=0)
+		return self.extra(
+			field("plain_custom", **custom),
+			field("is_msme", "Check", **custom),
+			field("msme_section", "Section Break", reqd=0, depends_on="is_msme"),
+			field("msme_category", "Select", options="\nMicro\nSmall", **{**custom, "mandatory_depends_on": "eval:doc.is_msme"}),
+			field("udyam_no", **{**custom, "depends_on": "eval:doc.msme_category == 'Micro'",
+				"mandatory_depends_on": "eval:doc.msme_category === 'Micro'"}),
+			field("udyam_certificate", "Attach", **{**custom, "depends_on": "eval:doc.msme_category"}),
+			field("standard_dependent", reqd=0, depends_on="eval:doc.supplier_type == 'Individual'"),
+			field("app_dependent", **{**custom, "depends_on": "is_msme", "is_system_generated": 1}),
+		)
+
+	def test_conditional_fields_are_offered_with_their_rules(self):
+		fields = {f["fieldname"]: f for f in self.msme()["fields"]}
+		self.assertEqual(list(fields), ["is_msme", "msme_category", "udyam_no", "udyam_certificate"])
+		self.assertFalse(fields["is_msme"]["reqd"])
+		# The rule on the surrounding section applies to the field too
+		self.assertEqual(fields["udyam_no"]["depends_on"], "eval:(!!doc.is_msme) && (doc.msme_category == 'Micro')")
+		self.assertEqual(fields["udyam_no"]["section"], "Msme_Section")
+
+	def clean(self, definition, values, **context):
+		with patch.object(registration, "get_extra_supplier_fields", return_value=definition):
+			return registration.clean_additional_details(values, context)
+
+	def test_conditional_fields_are_required_only_when_they_apply(self):
+		definition = self.msme()
+		url = frappe.get_doc({"doctype": "File", "file_name": "udyam.txt", "content": "x", "is_private": 1}).insert().file_url
+		# Not an MSME: nothing else is asked, and stale answers are dropped
+		self.assertEqual(self.clean(definition, {"msme_category": "Micro", "udyam_no": "U-1"}), {"is_msme": 0})
+		self.assertRaisesRegex(frappe.MandatoryError, "Msme_Category", self.clean, definition, {"is_msme": 1})
+		self.assertRaisesRegex(frappe.MandatoryError, "Udyam_No", self.clean, definition, {"is_msme": 1, "msme_category": "Micro"})
+		self.assertEqual(self.clean(definition, {"is_msme": 1, "msme_category": "Small", "udyam_no": "U-1"}),
+			{"is_msme": 1, "msme_category": "Small"})
+		full = {"is_msme": 1, "msme_category": "Micro", "udyam_no": "U-1", "udyam_certificate": url}
+		self.assertEqual(self.clean(definition, full), full)
+		self.assertRaises(frappe.ValidationError, self.clean, definition, {**full, "udyam_certificate": "/etc/passwd"})
+
+	def test_conditions(self):
+		doc = {"country": "India", "n": 2, "empty": ""}
+		for expression, expected in (
+			("country", True), ("empty", False),
+			("eval:doc.country=='India' && doc.n > 1", True),
+			("eval:doc.country !== \"India\" || !doc.empty", True),
+			("eval:in_list(['India', 'Nepal'], doc.country)", True),
+			("eval:['Nepal'].includes(doc.country)", False),
+			("eval:!!doc.missing", False),
+			("eval:doc.country == 'a && b'", False),
+			# Rules the server cannot read are left to the browser
+			("eval:frappe.user.has_role('X')", None),
+			("eval:doc.items.length", None),
+		):
+			self.assertIs(registration.evaluate_condition(expression, doc), expected, expression)
 
 	def test_location_and_tax_validation(self):
 		check = registration.validate_location_and_tax

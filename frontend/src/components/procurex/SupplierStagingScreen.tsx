@@ -20,7 +20,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { toast } from "sonner";
 import { clearSession } from "@/lib/auth-store";
 import { SearchableSelect } from "@/components/procurex/SearchableSelect";
-import { ExtraFieldInput, useRegistrationData, type ExtraField } from "@/components/procurex/registration-fields";
+import { ExtraFieldInput, useRegistrationData, visibleFields, type ExtraField } from "@/components/procurex/registration-fields";
 
 type StagingStatus = "Draft" | "Pending Approval" | "Rejected" | "Suspended";
 
@@ -55,6 +55,18 @@ export function SupplierStagingScreen({
 
   const isIndia = form.country === "India";
   const needsGstin = isIndia && form.gstCategory !== "Unregistered";
+  // The main form's answers, which a site's show and require rules may refer to
+  const extraShown = visibleFields(extraFields, extra, {
+    supplier_name: form.supplierName,
+    supplier_type: form.supplierType,
+    supplier_group: "All Supplier Groups",
+    country: form.country,
+    pan: isIndia ? form.pan : "",
+    tax_id: form.pan,
+    gstin: needsGstin ? form.gstNo : "",
+    gst_category: isIndia ? form.gstCategory : "Overseas",
+  });
+  const extraSections = [...new Set(extraShown.map((f) => f.field.section))];
 
   const handleLogout = async () => {
     await clearSession();
@@ -76,9 +88,9 @@ export function SupplierStagingScreen({
       toast.error("Please select a State.");
       return;
     }
-    const unanswered = extraFields.find((f) => !extra[f.fieldname]);
+    const unanswered = extraShown.find((f) => f.required && !f.value);
     if (unanswered) {
-      toast.error(`${unanswered.label} is required.`);
+      toast.error(`${unanswered.field.label} is required.`);
       return;
     }
     setSubmitting(true);
@@ -88,6 +100,7 @@ export function SupplierStagingScreen({
         method: "POST",
         headers: {
           "Content-Type": "application/json",
+          "X-Frappe-CSRF-Token": (window as { csrf_token?: string }).csrf_token ?? "",
         },
         body: JSON.stringify({
           supplier_name: form.supplierName.trim(),
@@ -101,7 +114,7 @@ export function SupplierStagingScreen({
           state: form.state,
           country: form.country,
           pincode: form.postalCode,
-          additional_details: extra,
+          additional_details: Object.fromEntries(extraShown.map((f) => [f.field.fieldname, f.value])),
         }),
       });
 
@@ -318,21 +331,26 @@ export function SupplierStagingScreen({
                 </div>
               </div>
 
-              {extraFields.length > 0 && (
-                <>
-                  <h3 className="text-xs font-semibold uppercase tracking-wider text-muted-foreground pt-4">Additional Details</h3>
+              {extraSections.map((section) => (
+                <div key={section} className="space-y-4">
+                  <h3 className="text-xs font-semibold uppercase tracking-wider text-muted-foreground pt-4">
+                    {section || "Additional Details"}
+                  </h3>
                   <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                    {extraFields.map((field) => (
-                      <ExtraFieldInput
-                        key={field.fieldname}
-                        field={field}
-                        value={extra[field.fieldname] ?? ""}
-                        onChange={(v) => setExtra((prev) => ({ ...prev, [field.fieldname]: v }))}
-                      />
-                    ))}
+                    {extraShown
+                      .filter((f) => f.field.section === section)
+                      .map(({ field, value, required }) => (
+                        <ExtraFieldInput
+                          key={field.fieldname}
+                          field={field}
+                          value={value}
+                          required={required}
+                          onChange={(v) => setExtra((prev) => ({ ...prev, [field.fieldname]: v }))}
+                        />
+                      ))}
                   </div>
-                </>
-              )}
+                </div>
+              ))}
             </div>
 
             <div className="flex gap-4 pt-6">
