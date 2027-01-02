@@ -6,52 +6,63 @@
  "editable_grid": 1,
  "engine": "InnoDB",
  "field_order": [
-  "email_address",
-  "contact_no",
-  "password",
+  "details_tab",
+  "supplier_section",
   "supplier_name",
-  "supplier_group",
   "supplier_type",
-  "tax_id",
-  "gstin",
-  "gst_category",
+  "supplier_group",
+  "column_break_1",
+  "status",
+  "supplier",
+  "primary_contact_section",
+  "contact_no",
+  "column_break_2",
+  "email_address",
+  "portal_access_section",
+  "user",
+  "column_break_3",
+  "password",
+  "address_tab",
+  "address_section",
   "address_line1",
   "address_line2",
   "city",
+  "column_break_4",
   "state",
   "country",
   "pincode",
-  "additional_details",
-  "status",
-  "user",
-  "supplier"
+  "tax_tab",
+  "tax_section",
+  "tax_id",
+  "gstin",
+  "column_break_5",
+  "gst_category",
+  "additional_tab",
+  "additional_section",
+  "additional_details_html",
+  "additional_details"
  ],
  "fields": [
   {
-   "fieldname": "email_address",
-   "fieldtype": "Data",
-   "label": "Email Address",
-   "reqd": 1,
-   "unique": 1,
-   "in_list_view": 1
+   "fieldname": "details_tab",
+   "fieldtype": "Tab Break",
+   "label": "Details"
   },
   {
-   "fieldname": "contact_no",
-   "fieldtype": "Data",
-   "label": "Contact No",
-   "reqd": 1,
-   "in_list_view": 1
-  },
-  {
-   "fieldname": "password",
-   "fieldtype": "Password",
-   "label": "Password"
+   "fieldname": "supplier_section",
+   "fieldtype": "Section Break"
   },
   {
    "fieldname": "supplier_name",
    "fieldtype": "Data",
    "label": "Supplier Name",
    "in_list_view": 1
+  },
+  {
+   "fieldname": "supplier_type",
+   "fieldtype": "Select",
+   "label": "Supplier Type",
+   "options": "Company\nIndividual"
   },
   {
    "fieldname": "supplier_group",
@@ -61,25 +72,78 @@
    "default": "All Supplier Groups"
   },
   {
-   "fieldname": "supplier_type",
+   "fieldname": "column_break_1",
+   "fieldtype": "Column Break"
+  },
+  {
+   "fieldname": "status",
    "fieldtype": "Select",
-   "label": "Supplier Type",
-   "options": "Company\nIndividual"
+   "label": "Status",
+   "options": "Draft\nPending Approval\nApproved\nRejected\nSuspended",
+   "default": "Draft",
+   "in_list_view": 1
   },
   {
-   "fieldname": "tax_id",
-   "fieldtype": "Data",
-   "label": "PAN / Tax ID"
+   "fieldname": "supplier",
+   "fieldtype": "Link",
+   "label": "Supplier",
+   "options": "Supplier",
+   "read_only": 1
   },
   {
-   "fieldname": "gstin",
-   "fieldtype": "Data",
-   "label": "GSTIN"
+   "fieldname": "primary_contact_section",
+   "fieldtype": "Section Break",
+   "label": "Primary Contact"
   },
   {
-   "fieldname": "gst_category",
+   "fieldname": "contact_no",
    "fieldtype": "Data",
-   "label": "GST Category"
+   "label": "Contact No",
+   "reqd": 1,
+   "in_list_view": 1
+  },
+  {
+   "fieldname": "column_break_2",
+   "fieldtype": "Column Break"
+  },
+  {
+   "fieldname": "email_address",
+   "fieldtype": "Data",
+   "label": "Email Address",
+   "reqd": 1,
+   "unique": 1,
+   "in_list_view": 1
+  },
+  {
+   "fieldname": "portal_access_section",
+   "fieldtype": "Section Break",
+   "label": "Portal Access",
+   "collapsible": 1
+  },
+  {
+   "fieldname": "user",
+   "fieldtype": "Link",
+   "label": "User",
+   "options": "User"
+  },
+  {
+   "fieldname": "column_break_3",
+   "fieldtype": "Column Break"
+  },
+  {
+   "fieldname": "password",
+   "fieldtype": "Password",
+   "label": "Password"
+  },
+  {
+   "fieldname": "address_tab",
+   "fieldtype": "Tab Break",
+   "label": "Address & Contact"
+  },
+  {
+   "fieldname": "address_section",
+   "fieldtype": "Section Break",
+   "label": "Primary Address"
   },
   {
    "fieldname": "address_line1",
@@ -97,6 +161,10 @@
    "label": "City"
   },
   {
+   "fieldname": "column_break_4",
+   "fieldtype": "Column Break"
+  },
+  {
    "fieldname": "state",
    "fieldtype": "Data",
    "label": "State"
@@ -112,34 +180,58 @@
    "label": "Pincode"
   },
   {
-   "fieldname": "additional_details",
-   "fieldtype": "JSON",
+   "fieldname": "tax_tab",
+   "fieldtype": "Tab Break",
+   "label": "Tax"
+  },
+  {
+   "fieldname": "tax_section",
+   "fieldtype": "Section Break",
+   "label": "Tax Identification"
+  },
+  {
+   "fieldname": "tax_id",
+   "fieldtype": "Data",
+   "label": "PAN / Tax ID"
+  },
+  {
+   "fieldname": "gstin",
+   "fieldtype": "Data",
+   "label": "GSTIN"
+  },
+  {
+   "fieldname": "column_break_5",
+   "fieldtype": "Column Break"
+  },
+  {
+   "fieldname": "gst_category",
+   "fieldtype": "Data",
+   "label": "GST Category"
+  },
+  {
+   "fieldname": "additional_tab",
+   "fieldtype": "Tab Break",
+   "label": "Additional Details"
+  },
+  {
+   "fieldname": "additional_section",
+   "fieldtype": "Section Break"
+  },
+  {
+   "fieldname": "additional_details_html",
+   "fieldtype": "HTML",
    "label": "Additional Supplier Details"
   },
   {
-   "fieldname": "status",
-   "fieldtype": "Select",
-   "label": "Status",
-   "options": "Draft\nPending Approval\nApproved\nRejected\nSuspended",
-   "default": "Draft",
-   "in_list_view": 1
-  },
-  {
-   "fieldname": "user",
-   "fieldtype": "Link",
-   "label": "User",
-   "options": "User"
-  },
-  {
-   "fieldname": "supplier",
-   "fieldtype": "Link",
-   "label": "Supplier",
-   "options": "Supplier"
+   "fieldname": "additional_details",
+   "fieldtype": "JSON",
+   "label": "Additional Supplier Details",
+   "hidden": 1
   }
  ],
  "index_web_pages_for_search": 1,
  "links": [],
- "modified": "2026-12-31 00:00:00.000000",
+ "modified": "2027-01-02 13:00:00.000000",
  "modified_by": "Administrator",
  "module": "ProcureX",
  "name": "Supplier Details",
@@ -164,5 +256,6 @@
    "role": "All"
   }
  ],
- "track_changes": 1
+ "track_changes": 1,
+ "title_field": "supplier_name"
 }
